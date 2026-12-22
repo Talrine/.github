@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# 并发控制：仅取消同 PR 的旧运行，绝不取消 main push 运行（避免丢失主线验证覆盖）。
+concurrency:
+  group: >-
+    ci-${{ github.workflow }}-${{
+      github.event_name == 'pull_request'
+      && format('pr-{0}', github.event.pull_request.number)
+      || (github.ref == 'refs/heads/main'
+          && format('main-sha-{0}', github.sha)
+          || format('{0}-{1}', github.event_name, github.ref_name))
+    }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+permissions:
+  contents: read
+
+jobs:
+  pr-hygiene:
+    if: github.event_name == 'pull_request'
+    uses: Talrine/.github/.github/workflows/reusable-pr-hygiene.yml@v1
+    with:
+      check_branch_name: true
+      check_pr_title: false
+      check_issue_link: false
+
+  security-baseline:
+    uses: Talrine/.github/.github/workflows/reusable-security-baseline.yml@v1
+    with:
+      run_actionlint: true
+      run_secret_scan: true
+      run_sast: true
+
+  # 按仓库技术栈按需启用以下质量门禁，并加入 verify.needs：
+  #
+  # rust-quality:
+  #   uses: Talrine/.github/.github/workflows/reusable-rust-quality.yml@v1
+  #   with:
+  #     working_directory: '.'
+  #
+  # node-quality:
+  #   uses: Talrine/.github/.github/workflows/reusable-node-quality.yml@v1
+  #   with:
+  #     working_directory: '.'
+  #     package_manager: 'pnpm'
+  #
+  # python-quality:
+  #   uses: Talrine/.github/.github/workflows/reusable-python-quality.yml@v1
+
+  verify:
+    name: verify
+    if: always()
+    needs:
+      - pr-hygiene
+      - security-baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Assert upstream gates succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          node <<'EOF'
+          const needs = JSON.parse(process.env.NEEDS_JSON || '{}');
+          const entries = Object.entries(needs);
+          if (entries.length === 0) {
+            console.error('::error::No upstream jobs configured in verify.needs');
+            process.exit(1);
+          }
+          const failures = [];
+          for (const [name, meta] of entries) {
+            const result = meta && meta.result;
+            if (result === 'success') continue;
+            if (name === 'pr-hygiene' && result === 'skipped') continue;
+            failures.push(`${name}=${result}`);
+          }
+          if (failures.length > 0) {
+            console.error(`::error::Upstream gates did not succeed: ${failures.join(', ')}`);
+            process.exit(1);
+          }
+          console.log(`All required checks passed: ${entries.map(([n, m]) => `${n}=${m.result}`).join(', ')}`);
+          EOF

@@ -1,0 +1,106 @@
+name: 生产发布批次
+description: 汇总已经完成沙盒验收、准备进入每日窗口或紧急通道的不可变制品。
+title: "[发布批次] YYYY-MM-DD "
+labels:
+  - 发布
+body:
+  - type: markdown
+    attributes:
+      value: |
+        一个批次对应一次明确的生产授权、部署、读回和回退。创建本 Issue 不代表已经授权生产。
+
+  - type: dropdown
+    id: release_lane
+    attributes:
+      label: 发布通道
+      options:
+        - Daily window
+        - Emergency
+    validations:
+      required: true
+
+  - type: input
+    id: source_commit
+    attributes:
+      label: 精确来源提交
+      description: 必须是已经合并并完成 GitHub CI 的完整 commit SHA。
+    validations:
+      required: true
+
+  - type: dropdown
+    id: change_risk
+    attributes:
+      label: 批次最高变更风险
+      options:
+        - Low
+        - Medium
+        - High
+        - Critical
+    validations:
+      required: true
+
+  - type: input
+    id: ci_run
+    attributes:
+      label: GitHub CI
+      description: 填写精确提交对应的成功 CI run URL。
+    validations:
+      required: true
+
+  - type: textarea
+    id: work_items
+    attributes:
+      label: 关联工作项
+      description: 每项必须已经完成沙盒验收。
+      placeholder: |
+        - #123：沙盒验收证据……
+        - #124：沙盒验收证据……
+    validations:
+      required: true
+
+  - type: textarea
+    id: artifacts
+    attributes:
+      label: 不可变制品
+      description: 逐项填写应用/服务、版本号、构建号和不可变 Digest。禁止填写 latest。
+      placeholder: |
+        - api-server：1.0.0 / build 20261223.100000 / sha256:……
+    validations:
+      required: true
+
+  - type: textarea
+    id: database_and_dependencies
+    attributes:
+      label: 数据库、依赖和执行顺序
+      description: 没有迁移也要写「无」；说明组件顺序与兼容范围。
+    validations:
+      required: true
+
+  - type: textarea
+    id: risk_and_rollback
+    attributes:
+      label: 风险与回退
+      description: 说明 Change risk、外部写入、不可逆影响、上一正常快照和回退后的数据核对。
+    validations:
+      required: true
+
+  - type: textarea
+    id: production_readback
+    attributes:
+      label: 生产读回与验收
+      placeholder: |
+        - [ ] 部署任务终态成功
+        - [ ] 运行版本、build 和 digest 与快照一致
+        - [ ] 数据库迁移和依赖正常
+        - [ ] 健康检查通过
+        - [ ] 关联 Issue 业务验收通过
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: authorization_boundary
+    attributes:
+      label: 授权边界确认
+      options:
+        - label: 我确认创建批次不等于生产授权；执行生产前仍需针对本批次明确授权。
+          required: true

@@ -1,0 +1,240 @@
+name: Reusable Node Quality Gate
+
+# Talrine Node.js / TypeScript 通用质量门禁（支持 pnpm / npm、子目录 working_directory、
+# 自动读取 .node-version 与 packageManager、仅用官方 actions/* 且无隐式 Python 安装）。
+#
+# 使用方式：
+#   jobs:
+#     node-quality:
+#       uses: Talrine/.github/.github/workflows/reusable-node-quality.yml@v1
+#       with:
+#         working_directory: 'apps/web'
+#         package_manager: 'pnpm'
+#         typecheck_command: 'pnpm typecheck'
+#         run_lint: false
+#         run_tests: false
+
+on:
+  workflow_call:
+    inputs:
+      runs_on:
+        description: 'Runner label (default: ubuntu-latest)'
+        type: string
+        default: 'ubuntu-latest'
+      working_directory:
+        description: 'Directory containing package.json'
+        type: string
+        default: '.'
+      package_manager:
+        description: 'Package manager: pnpm | npm'
+        type: string
+        default: 'pnpm'
+      node_version:
+        description: 'Node.js version (empty = read .node-version if present, else 22)'
+        type: string
+        default: ''
+      pnpm_version:
+        description: 'pnpm version (empty = read packageManager field if present, else 12.29.0)'
+        type: string
+        default: ''
+      install_command:
+        description: 'Install command override (empty = pnpm install --frozen-lockfile or npm ci)'
+        type: string
+        default: ''
+      run_typecheck:
+        description: 'Run typecheck step'
+        type: boolean
+        default: true
+      typecheck_command:
+        description: 'Typecheck command'
+        type: string
+        default: 'pnpm typecheck'
+      run_lint:
+        description: 'Run lint step'
+        type: boolean
+        default: true
+      lint_command:
+        description: 'Lint command'
+        type: string
+        default: 'pnpm lint'
+      run_build:
+        description: 'Run build step'
+        type: boolean
+        default: true
+      build_command:
+        description: 'Build command'
+        type: string
+        default: 'pnpm build'
+      run_tests:
+        description: 'Run test step'
+        type: boolean
+        default: true
+      test_command:
+        description: 'Test command'
+        type: string
+        default: 'pnpm test'
+      use_cn_mirrors:
+        description: 'Use npmmirror registry and HTTP/1.1 git'
+        type: boolean
+        default: false
+    secrets:
+      GH_PACKAGES_TOKEN:
+        description: 'Optional GitHub token for reading private @talrine/* GitHub Packages'
+        required: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  node-quality:
+    name: Node Quality Gate
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+    steps:
+      - name: Configure git HTTP/1.1 (CN mirror mode)
+        if: inputs.use_cn_mirrors
+        working-directory: .
+        run: |
+          {
+            echo "GIT_CONFIG_COUNT=1"
+            echo "GIT_CONFIG_KEY_0=http.version"
+            echo "GIT_CONFIG_VALUE_0=HTTP/1.1"
+            echo "npm_config_registry=https://registry.npmmirror.com"
+          } >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve Node.js and package manager versions
+        id: versions
+        env:
+          INPUT_NODE_VERSION: ${{ inputs.node_version }}
+          INPUT_PNPM_VERSION: ${{ inputs.pnpm_version }}
+          INPUT_PM: ${{ inputs.package_manager }}
+        run: |
+          if [ "$INPUT_PM" != "pnpm" ] && [ "$INPUT_PM" != "npm" ]; then
+            echo "::error::Unsupported package_manager: ${INPUT_PM} (expected pnpm or npm)"
+            exit 1
+          fi
+
+          NODE_VER="$INPUT_NODE_VERSION"
+          if [ -z "$NODE_VER" ] && [ -f .node-version ]; then
+            NODE_VER="$(tr -d '[:space:]' < .node-version)"
+          fi
+          if [ -z "$NODE_VER" ]; then
+            NODE_VER="22"
+          fi
+
+          PNPM_VER="$INPUT_PNPM_VERSION"
+          if [ "$INPUT_PM" = "pnpm" ] && [ -z "$PNPM_VER" ] && [ -f package.json ]; then
+            PNPM_VER="$(node -e '
+              const fs = require("node:fs");
+              const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+              const m = typeof pkg.packageManager === "string" && /^pnpm@([^+]+)/.exec(pkg.packageManager);
+              process.stdout.write(m ? m[1] : "");
+            ')"
+          fi
+          if [ "$INPUT_PM" = "pnpm" ] && [ -z "$PNPM_VER" ]; then
+            PNPM_VER="12.29.0"
+          fi
+
+          echo "node_version=${NODE_VER}" >> "$GITHUB_OUTPUT"
+          echo "pnpm_version=${PNPM_VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: ${{ steps.versions.outputs.node_version }}
+
+      - name: Setup pnpm
+        if: inputs.package_manager == 'pnpm'
+        env:
+          PNPM_VER: ${{ steps.versions.outputs.pnpm_version }}
+        run: |
+          CURRENT_VER="$(pnpm --version 2>/dev/null || true)"
+          if [ "$CURRENT_VER" != "$PNPM_VER" ]; then
+            npm install -g "pnpm@${PNPM_VER}"
+          fi
+          pnpm --version
+
+      - name: Resolve pnpm store path
+        id: pnpm-store
+        if: inputs.package_manager == 'pnpm'
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        if: inputs.package_manager == 'pnpm'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ inputs.working_directory }}-${{ hashFiles(format('{0}/pnpm-lock.yaml', inputs.working_directory)) }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-${{ runner.arch }}-${{ inputs.working_directory }}-
+
+      - name: Cache npm downloads
+        if: inputs.package_manager == 'npm'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ runner.arch }}-${{ inputs.working_directory }}-${{ hashFiles(format('{0}/package-lock.json', inputs.working_directory)) }}
+          restore-keys: |
+            npm-${{ runner.os }}-${{ runner.arch }}-${{ inputs.working_directory }}-
+
+      - name: Configure private @talrine registry (when token provided)
+        env:
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$GH_PACKAGES_TOKEN" ]; then
+            echo "No GH_PACKAGES_TOKEN provided; skipping private @talrine registry setup."
+            exit 0
+          fi
+          {
+            echo "@talrine:registry=https://npm.pkg.github.com"
+            echo "//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}"
+          } >> "${HOME}/.npmrc"
+
+      - name: Install dependencies
+        env:
+          INPUT_PM: ${{ inputs.package_manager }}
+          INSTALL_COMMAND: ${{ inputs.install_command }}
+        run: |
+          if [ -n "$INSTALL_COMMAND" ]; then
+            bash -euo pipefail -c "$INSTALL_COMMAND"
+          elif [ "$INPUT_PM" = "pnpm" ]; then
+            pnpm install --frozen-lockfile
+          else
+            npm ci
+          fi
+
+      - name: Typecheck
+        if: inputs.run_typecheck
+        env:
+          TYPECHECK_COMMAND: ${{ inputs.typecheck_command }}
+        run: bash -euo pipefail -c "$TYPECHECK_COMMAND"
+
+      - name: Lint
+        if: inputs.run_lint
+        env:
+          LINT_COMMAND: ${{ inputs.lint_command }}
+        run: bash -euo pipefail -c "$LINT_COMMAND"
+
+      - name: Build
+        if: inputs.run_build
+        env:
+          BUILD_COMMAND: ${{ inputs.build_command }}
+        run: bash -euo pipefail -c "$BUILD_COMMAND"
+
+      - name: Test
+        if: inputs.run_tests
+        env:
+          TEST_COMMAND: ${{ inputs.test_command }}
+        run: bash -euo pipefail -c "$TEST_COMMAND"

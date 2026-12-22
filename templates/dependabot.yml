@@ -1,0 +1,51 @@
+# Talrine Security-First Dependabot Template
+# 复制为各仓库的 .github/dependabot.yml 并按目录裁剪。
+#
+# 设计原则：
+#   - open-pull-requests-limit: 0 + groups.applies-to: security-updates：
+#     仅自动提安全更新 PR，避免日常小版本升级 PR 风暴打满 CI 与维护精力。
+#   - 统一使用 Asia/Shanghai 时区按周归组。
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 0
+    groups:
+      security-actions:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 0
+    groups:
+      security-npm:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 0
+    groups:
+      security-cargo:
+        applies-to: security-updates
+        patterns:
+          - "*"

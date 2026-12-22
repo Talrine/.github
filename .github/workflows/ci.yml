@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: >-
+    ci-${{ github.workflow }}-${{
+      github.event_name == 'pull_request'
+      && format('pr-{0}', github.event.pull_request.number)
+      || (github.ref == 'refs/heads/main'
+          && format('main-sha-{0}', github.sha)
+          || format('{0}-{1}', github.event_name, github.ref_name))
+    }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+
+      - name: Validate PR branch name
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_HEAD_REF: ${{ github.head_ref }}
+        run: node scripts/check-branch-name.mjs
+
+      - name: Run actionlint (SHA-256 verified)
+        run: node scripts/run-actionlint.mjs
+
+      - name: Run tracked secret scan
+        run: node scripts/scan-tracked-secrets.mjs
+
+      - name: Run deterministic workflow & script SAST
+        run: node scripts/run-sast.mjs
+
+      - name: Validate issue templates and starter workflow metadata
+        run: node scripts/validate-templates.mjs

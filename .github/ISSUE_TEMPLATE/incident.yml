@@ -1,0 +1,99 @@
+name: 生产事故
+description: 记录正在发生或已经发生的线上中断、数据错误、安全风险或真实业务阻塞。
+title: "[事故] "
+labels:
+  - 事故
+  - P0
+body:
+  - type: markdown
+    attributes:
+      value: |
+        事故 Issue 是事实和处置时间线。先保护业务、保留证据，再分析根因；严禁在此粘贴任何凭据、密钥或客户隐私。
+
+  - type: input
+    id: product_area
+    attributes:
+      label: 受影响模块 / 服务
+      description: 填写受影响的仓库、服务或业务模块。
+      placeholder: 例如：service-api / worker
+    validations:
+      required: true
+
+  - type: input
+    id: started_at
+    attributes:
+      label: 开始时间
+      description: 请包含时区，例如 2026-12-23 18:20 Asia/Shanghai。
+    validations:
+      required: true
+
+  - type: dropdown
+    id: current_state
+    attributes:
+      label: 当前状态
+      options:
+        - 调查中
+        - 已缓解
+        - 已恢复待观察
+        - 已结束待复盘
+    validations:
+      required: true
+
+  - type: dropdown
+    id: change_risk
+    attributes:
+      label: 处置变更风险
+      description: 事故优先级描述业务影响；这里描述拟执行处置动作本身的风险。
+      options:
+        - Low
+        - Medium
+        - High
+        - Critical
+    validations:
+      required: true
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: 业务影响
+      description: 说明受影响环境、组织/店铺、用户范围、数据和替代路径。
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 已确认事实
+      description: 只记录已验证事实，并注明证据来源和时间。
+    validations:
+      required: true
+
+  - type: textarea
+    id: mitigation
+    attributes:
+      label: 当前缓解措施
+      description: 记录已执行、待批准和禁止执行的动作。
+    validations:
+      required: true
+
+  - type: textarea
+    id: timeline
+    attributes:
+      label: 时间线
+      placeholder: |
+        - 18:20 首次报告……
+        - 18:28 确认……
+        - 18:40 完成缓解……
+    validations:
+      required: true
+
+  - type: textarea
+    id: closure
+    attributes:
+      label: 关闭条件
+      placeholder: |
+        - [ ] 服务恢复并完成运行读回
+        - [ ] 数据影响已核对或修复
+        - [ ] 后续改进已建立关联 Issue
+    validations:
+      required: true

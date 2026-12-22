@@ -1,0 +1,456 @@
+name: Reusable Security Baseline
+
+# Talrine 零外部付费依赖（Zero-GHAS）通用确定性安全基线：
+#   1. SHA-256 校验的 actionlint 1.7.12（检查所有 .github/workflows/*.yml）
+#   2. 已跟踪文件高置信度凭据与私钥文件扫描（fail-closed，仅输出 path:line 与规则名）
+#   3. 确定性轻量 SAST（工作流 WF001–WF003、JS/TS/Vue JS001–JS006、Go GO001–GO002、Dockerfile DK001–DK002）
+#   4. 可选依赖安全审计（lock-only npm audit --omit=dev、pnpm audit --prod、govulncheck、cargo audit --deny warnings）
+#
+# 使用方式：
+#   jobs:
+#     security:
+#       uses: Talrine/.github/.github/workflows/reusable-security-baseline.yml@v1
+
+on:
+  workflow_call:
+    inputs:
+      runs_on:
+        description: 'Runner label (default: ubuntu-latest)'
+        type: string
+        default: 'ubuntu-latest'
+      run_actionlint:
+        description: 'Run SHA-256 verified actionlint against .github/workflows'
+        type: boolean
+        default: true
+      actionlint_config:
+        description: 'Optional path to .github/actionlint.yaml (used if file exists)'
+        type: string
+        default: '.github/actionlint.yaml'
+      run_secret_scan:
+        description: 'Run high-confidence tracked secret and private key file scanner'
+        type: boolean
+        default: true
+      run_sast:
+        description: 'Run deterministic workflow/JS/Go/Dockerfile SAST'
+        type: boolean
+        default: true
+      npm_audit_dirs:
+        description: 'Comma-separated directories containing package-lock.json for lock-only npm audit --omit=dev'
+        type: string
+        default: ''
+      pnpm_audit_dirs:
+        description: 'Comma-separated directories containing pnpm-lock.yaml for pnpm audit --prod --audit-level=high'
+        type: string
+        default: ''
+      pnpm_version:
+        description: 'pnpm version used when pnpm_audit_dirs is non-empty'
+        type: string
+        default: '12.29.0'
+      go_audit_dirs:
+        description: 'Comma-separated directories containing go.mod for govulncheck'
+        type: string
+        default: ''
+      go_version:
+        description: 'Go version used when go_audit_dirs is non-empty'
+        type: string
+        default: '1.26.12'
+      cargo_audit_dirs:
+        description: 'Comma-separated directories containing Cargo.lock for cargo audit --deny warnings'
+        type: string
+        default: ''
+      use_cn_mirrors:
+        description: 'Use mainland China mirrors (npmmirror, goproxy.cn, rsproxy) and HTTP/1.1 git'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  security-baseline:
+    name: Security Baseline
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 25
+    steps:
+      - name: Configure CN mirrors (optional)
+        if: inputs.use_cn_mirrors
+        run: |
+          {
+            echo "GIT_CONFIG_COUNT=1"
+            echo "GIT_CONFIG_KEY_0=http.version"
+            echo "GIT_CONFIG_VALUE_0=HTTP/1.1"
+            echo "npm_config_registry=https://registry.npmmirror.com"
+            echo "GOPROXY=https://goproxy.cn|https://proxy.golang.org"
+            echo "GOSUMDB=sum.golang.google.cn"
+          } >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js (for deterministic scanners)
+        if: inputs.run_actionlint || inputs.run_secret_scan || inputs.run_sast || inputs.npm_audit_dirs != '' || inputs.pnpm_audit_dirs != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+
+      - name: Run actionlint (SHA-256 verified)
+        if: inputs.run_actionlint
+        env:
+          ACTIONLINT_CONFIG: ${{ inputs.actionlint_config }}
+        run: |
+          node - <<'EOF'
+          const { execFileSync, spawnSync } = require('node:child_process');
+          const { createHash } = require('node:crypto');
+          const { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } = require('node:fs');
+          const { tmpdir } = require('node:os');
+          const { join } = require('node:path');
+
+          const VERSION = '1.7.12';
+          const CHECKSUMS = {
+            linux_amd64: '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8',
+            linux_arm64: '325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6',
+            darwin_amd64: '5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644',
+            darwin_arm64: 'aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f',
+          };
+
+          if (!existsSync('.github/workflows')) {
+            console.log('No .github/workflows directory; skipping actionlint.');
+            process.exit(0);
+          }
+          const files = readdirSync('.github/workflows')
+            .filter((name) => /\.(?:ya?ml)$/u.test(name))
+            .sort()
+            .map((name) => `.github/workflows/${name}`);
+          if (files.length === 0) {
+            console.log('No workflow files found; skipping actionlint.');
+            process.exit(0);
+          }
+
+          let bin = '';
+          const probe = spawnSync('actionlint', ['-version'], { encoding: 'utf8' });
+          if (!probe.error && probe.status === 0) {
+            bin = 'actionlint';
+          } else {
+            const osName = { linux: 'linux', darwin: 'darwin' }[process.platform];
+            const archName = { x64: 'amd64', arm64: 'arm64' }[process.arch];
+            const key = `${osName}_${archName}`;
+            const expected = CHECKSUMS[key];
+            if (!expected) throw new Error(`Unsupported platform for actionlint: ${process.platform}/${process.arch}`);
+            const dir = join(process.env.RUNNER_TEMP || tmpdir(), `talrine-actionlint-${VERSION}`);
+            bin = join(dir, 'actionlint');
+            if (!existsSync(bin)) {
+              mkdirSync(dir, { recursive: true });
+              const fileName = `actionlint_${VERSION}_${key}.tar.gz`;
+              const archive = join(dir, fileName);
+              const url = `https://github.com/rhysd/actionlint/releases/download/v${VERSION}/${fileName}`;
+              try {
+                execFileSync('curl', ['-fsSL', '--retry', '3', url, '-o', archive], { stdio: 'inherit' });
+                const actual = createHash('sha256').update(readFileSync(archive)).digest('hex');
+                if (actual !== expected) {
+                  throw new Error(`actionlint SHA-256 mismatch: expected ${expected}, got ${actual}`);
+                }
+                execFileSync('tar', ['-xzf', archive, '-C', dir, 'actionlint'], { stdio: 'inherit' });
+                chmodSync(bin, 0o755);
+              } finally {
+                rmSync(archive, { force: true });
+              }
+            }
+          }
+
+          const args = [];
+          const cfg = process.env.ACTIONLINT_CONFIG || '';
+          if (cfg && existsSync(cfg)) {
+            args.push('-config-file', cfg);
+          }
+          args.push(...files);
+
+          const res = spawnSync(bin, args, { stdio: 'inherit' });
+          if (res.error) throw res.error;
+          if (res.status !== 0) process.exit(res.status || 1);
+          console.log(`actionlint passed on ${files.length} workflow(s).`);
+          EOF
+
+      - name: Run tracked secret & keyfile scan
+        if: inputs.run_secret_scan
+        run: |
+          node - <<'EOF'
+          const { execFileSync } = require('node:child_process');
+          const { readFileSync } = require('node:fs');
+
+          const patterns = [
+            ['private key', new RegExp('-----BEGIN ' + '(?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----', 'g')],
+            ['PGP private key', new RegExp('-----BEGIN ' + 'PGP PRIVATE KEY BLOCK-----', 'g')],
+            ['GitHub token', new RegExp('\\bgh' + '[pousr]_[A-Za-z0-9]{36,}\\b', 'g')],
+            ['GitHub fine-grained token', new RegExp('\\bgithub_' + 'pat_[A-Za-z0-9_]{70,}\\b', 'g')],
+            ['GitLab token', new RegExp('\\bgl' + 'pat-[A-Za-z0-9_-]{20,}\\b', 'g')],
+            ['AWS access key', /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
+            ['Google API key', /\bAIza[0-9A-Za-z_-]{35}\b/g],
+            ['GCP service account key', new RegExp('"type"\\s*:\\s*"service_account"[\\s\\S]{0,600}"private_key"\\s*:\\s*"-----BEGIN ', 'g')],
+            ['Slack token', /\bxox[baprs]-[0-9A-Za-z-]{20,}\b/g],
+            ['Slack webhook URL', new RegExp('https://hooks\\.slack\\.com/' + 'services/T[A-Z0-9]{8,}/B[A-Z0-9]{8,}/[A-Za-z0-9]{20,}', 'g')],
+            ['Stripe live secret', /\b(?:sk|rk)_live_[0-9A-Za-z]{16,}\b/g],
+            ['Telegram bot token', /\b[0-9]{8,10}:[0-9A-Za-z_-]{35}\b/g],
+            ['OpenAI API key', new RegExp('\\bsk-' + '(?:proj|svcacct)-[A-Za-z0-9_-]{20,}\\b', 'g')],
+            ['Anthropic API key', new RegExp('\\bsk-ant-' + 'api03-[A-Za-z0-9_-]{20,}\\b', 'g')],
+            ['npm access token', new RegExp('\\bnpm_' + '[A-Za-z0-9]{36}\\b', 'g')],
+            ['Docker Hub PAT', new RegExp('\\bdckr_' + 'pat_[A-Za-z0-9_-]{20,}\\b', 'g')],
+            ['SendGrid API key', new RegExp('\\bSG\\.' + '[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}\\b', 'g')],
+            ['HuggingFace token', new RegExp('\\bhf_' + '[A-Za-z0-9]{30,}\\b', 'g')],
+            ['PyPI API token', new RegExp('\\bpypi-' + 'AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}\\b', 'g')],
+          ];
+          const keyFileRe = /(?:^|\/)[^/]+\.(?:pem|key|keystore|p12|jks|pfx)$/iu;
+          const maxBytes = 2 * 1024 * 1024;
+
+          const paths = execFileSync('git', ['ls-files', '-z']).toString('utf8').split('\0').filter(Boolean);
+          const findings = [];
+
+          for (const relPath of paths) {
+            if (keyFileRe.test(relPath)) {
+              findings.push({ path: relPath, line: 1, name: 'tracked private key or keystore file' });
+            }
+            const raw = readFileSync(relPath);
+            if (raw.length > maxBytes || raw.includes(0)) continue;
+            const text = raw.toString('utf8');
+            const seen = new Set();
+            for (const [name, pattern] of patterns) {
+              pattern.lastIndex = 0;
+              let match;
+              while ((match = pattern.exec(text)) !== null) {
+                const line = text.slice(0, match.index).split('\n').length;
+                const key = `${line}:${name}`;
+                if (!seen.has(key)) {
+                  seen.add(key);
+                  findings.push({ path: relPath, line, name });
+                }
+                if (match.index === pattern.lastIndex) pattern.lastIndex += 1;
+              }
+            }
+          }
+
+          if (findings.length > 0) {
+            for (const f of findings) {
+              console.error(`::error file=${f.path},line=${f.line}::possible ${f.name}`);
+            }
+            process.exit(1);
+          }
+          console.log(`Scanned ${paths.length} tracked files; no high-confidence secret patterns found.`);
+          EOF
+
+      - name: Run deterministic lightweight SAST
+        if: inputs.run_sast
+        run: |
+          node - <<'EOF'
+          const { execFileSync } = require('node:child_process');
+          const { existsSync, readFileSync } = require('node:fs');
+
+          const maxBytes = 2 * 1024 * 1024;
+          const untrustedCtx = /\b(?:inputs(?:\.|\[)|github\.(?:head_ref\b|event\.(?:inputs(?:\.|\[)|release\.(?:name|body|tag_name|target_commitish)|workflow_run\.(?:head_branch|display_title|head_commit\.message)|issue\.(?:title|body)|pull_request\.(?:title|body|head\.ref|head\.label)|comment\.body|review\.body|head_commit\.message)\b))/iu;
+          const pinnedActionRe = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_./-]+)?@[0-9a-f]{40}(?:\s+#.*)?$/u;
+          const orgReusableRe = /^Talrine\/\.github(?:-private)?\/\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml@(?:v[1-9]\d*(?:\.\d+\.\d+)?|[0-9a-f]{40})$/u;
+
+          const hasUntrusted = (line) => {
+            for (const [, expr] of line.matchAll(/\$\{\{(.*?)\}\}/gu)) {
+              if (untrustedCtx.test(expr)) return true;
+            }
+            return false;
+          };
+          const hasIgnore = (lines, i, id) => {
+            const re = new RegExp(`talrine-sast-ignore:\\s*${id}\\b`, 'u');
+            return re.test(lines[i] || '') || (i > 0 && re.test(lines[i - 1] || ''));
+          };
+          const isTestFile = (p) => /(?:^|\/)(?:test|tests|__tests__|testdata)\//u.test(p)
+            || /\.(?:test|spec)\.[a-z0-9]+$/iu.test(p)
+            || /(?:^|\/)test-[^/]+\.[a-z0-9]+$/iu.test(p)
+            || /-fixture\.[a-z0-9]+$/iu.test(p)
+            || /_test\.go$/u.test(p);
+
+          const jsRules = [
+            ['JS001', ['.vue'], /\bv-html\s*=/u, 'Unescaped v-html directive introduces DOM XSS risk'],
+            ['JS002', ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'], /\bdangerouslySetInnerHTML\b/u, 'dangerouslySetInnerHTML introduces DOM XSS risk'],
+            ['JS003', ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue'], /(?<![.\w$])eval\s*\(/u, 'Dynamic eval() execution is disallowed'],
+            ['JS004', ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue'], /rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]0['"]/u, 'Disabling TLS certificate verification is disallowed'],
+            ['JS005', ['.ts', '.js', '.mjs', '.cjs'], /\$(?:queryRawUnsafe|executeRawUnsafe)\s*\(\s*`[^`]*\$\{/u, 'Template interpolation inside Prisma raw SQL unsafe call introduces SQL injection risk'],
+            ['JS006', ['.ts', '.js', '.mjs', '.cjs'], /(?<![.\w$])(?:exec|execSync)\s*\(\s*`[^`]*\$\{/u, 'Shell command interpolation in exec/execSync introduces command injection risk'],
+          ];
+          const goRules = [
+            ['GO001', /InsecureSkipVerify\s*:\s*true\b/u, 'Disabling Go TLS certificate verification is disallowed'],
+            ['GO002', /exec\.Command(?:Context)?\([^)]*"(?:sh|bash)"\s*,\s*"-c"\s*,\s*fmt\.Sprintf\(/u, 'Formatted shell command in exec.Command introduces command injection risk'],
+          ];
+          const dockerRules = [
+            ['DK001', /^\s*FROM\s+(?:--platform=\S+\s+)?\S+:latest(?:\s|$)/iu, 'Dockerfile uses mutable :latest base image tag'],
+            ['DK002', /\bchmod\s+(?:-[A-Za-z]+\s+)*0?777\b/u, 'Dockerfile sets world-writable 0777 permissions'],
+          ];
+
+          const findings = [];
+          const paths = execFileSync('git', ['ls-files', '-z']).toString('utf8').split('\0').filter(Boolean);
+
+          for (const relPath of paths) {
+            if (!existsSync(relPath)) continue;
+            const raw = readFileSync(relPath);
+            if (raw.length > maxBytes || raw.includes(0)) continue;
+            const lines = raw.toString('utf8').split(/\r?\n/u);
+
+            if (/^\.github\/(?:workflows\/[^/]+\.ya?ml|actions\/.+\/action\.ya?ml)$/u.test(relPath)) {
+              let inRun = false;
+              let runIndent = -1;
+              for (let i = 0; i < lines.length; i += 1) {
+                const line = lines[i];
+                const trimmed = line.trim();
+                const indent = line.search(/\S/u);
+                if (inRun) {
+                  if (trimmed.length > 0 && indent <= runIndent) {
+                    inRun = false;
+                    runIndent = -1;
+                  } else if (hasUntrusted(line) && !hasIgnore(lines, i, 'WF002')) {
+                    findings.push([relPath, i + 1, 'WF002', 'Untrusted expression interpolated inside workflow run block']);
+                  }
+                }
+                if (/^(?:-\s+)?run:\s*[|>]/u.test(trimmed)) {
+                  inRun = true;
+                  runIndent = indent;
+                } else if (/^(?:-\s+)?run:\s*.+/u.test(trimmed) && hasUntrusted(line) && !hasIgnore(lines, i, 'WF002')) {
+                  findings.push([relPath, i + 1, 'WF002', 'Untrusted expression interpolated inside inline run command']);
+                }
+                const uses = /^(?:-\s+)?uses:\s*['"]?([^'"#]+?)['"]?\s*(?:#.*)?$/u.exec(trimmed);
+                if (uses) {
+                  const target = uses[1].trim();
+                  if (!target.startsWith('./') && !target.startsWith('docker://') && !pinnedActionRe.test(target) && !orgReusableRe.test(target) && !hasIgnore(lines, i, 'WF001')) {
+                    findings.push([relPath, i + 1, 'WF001', `GitHub Action is not pinned to a 40-char commit SHA: ${target}`]);
+                  }
+                }
+                if (/^permissions:\s*write-all\b/u.test(trimmed) && !hasIgnore(lines, i, 'WF003')) {
+                  findings.push([relPath, i + 1, 'WF003', 'Workflow grants overly broad write-all permissions']);
+                }
+              }
+              continue;
+            }
+
+            const base = relPath.split('/').at(-1) || '';
+            if (base === 'Dockerfile' || base.startsWith('Dockerfile.')) {
+              for (let i = 0; i < lines.length; i += 1) {
+                const t = lines[i].trim();
+                if (t.startsWith('#')) continue;
+                for (const [id, re, msg] of dockerRules) {
+                  if (re.test(lines[i]) && !hasIgnore(lines, i, id)) findings.push([relPath, i + 1, id, msg]);
+                }
+              }
+              continue;
+            }
+            if (isTestFile(relPath)) continue;
+            if (relPath.endsWith('.go')) {
+              for (let i = 0; i < lines.length; i += 1) {
+                const t = lines[i].trim();
+                if (t.startsWith('//') || t.startsWith('*')) continue;
+                for (const [id, re, msg] of goRules) {
+                  if (re.test(lines[i]) && !hasIgnore(lines, i, id)) findings.push([relPath, i + 1, id, msg]);
+                }
+              }
+              continue;
+            }
+            const extMatch = /(\.[a-z0-9]+)$/iu.exec(relPath);
+            if (extMatch) {
+              const ext = extMatch[1].toLowerCase();
+              const rules = jsRules.filter(([, exts]) => exts.includes(ext));
+              if (rules.length > 0) {
+                for (let i = 0; i < lines.length; i += 1) {
+                  const t = lines[i].trim();
+                  if (t.startsWith('//') || t.startsWith('#') || t.startsWith('*')) continue;
+                  for (const [id, , re, msg] of rules) {
+                    if (re.test(lines[i]) && !hasIgnore(lines, i, id)) findings.push([relPath, i + 1, id, msg]);
+                  }
+                }
+              }
+            }
+          }
+
+          if (findings.length > 0) {
+            for (const [p, l, id, msg] of findings) {
+              console.error(`::error file=${p},line=${l}::[${id}] ${msg}`);
+            }
+            process.exit(1);
+          }
+          console.log(`Deterministic SAST passed across ${paths.length} tracked files.`);
+          EOF
+
+      - name: Run lock-only npm runtime audit
+        if: inputs.npm_audit_dirs != ''
+        env:
+          NPM_AUDIT_DIRS: ${{ inputs.npm_audit_dirs }}
+        run: |
+          IFS=',' read -ra DIRS <<< "$NPM_AUDIT_DIRS"
+          for raw in "${DIRS[@]}"; do
+            dir="$(echo "$raw" | xargs)"
+            [ -n "$dir" ] || continue
+            echo "=== npm audit --package-lock-only --omit=dev in ${dir} ==="
+            (cd "$dir" && npm audit --package-lock-only --omit=dev --audit-level=high)
+          done
+
+      - name: Run pnpm runtime audit
+        if: inputs.pnpm_audit_dirs != ''
+        env:
+          PNPM_AUDIT_DIRS: ${{ inputs.pnpm_audit_dirs }}
+          PNPM_VER: ${{ inputs.pnpm_version }}
+        run: |
+          CURRENT_VER="$(pnpm --version 2>/dev/null || true)"
+          if [ "$CURRENT_VER" != "$PNPM_VER" ]; then
+            npm install -g "pnpm@${PNPM_VER}"
+          fi
+          IFS=',' read -ra DIRS <<< "$PNPM_AUDIT_DIRS"
+          for raw in "${DIRS[@]}"; do
+            dir="$(echo "$raw" | xargs)"
+            [ -n "$dir" ] || continue
+            echo "=== pnpm audit --prod --audit-level=high in ${dir} ==="
+            (cd "$dir" && pnpm audit --prod --audit-level=high)
+          done
+
+      - name: Setup Go (for govulncheck)
+        if: inputs.go_audit_dirs != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ inputs.go_version }}
+
+      - name: Run govulncheck
+        if: inputs.go_audit_dirs != ''
+        env:
+          GO_AUDIT_DIRS: ${{ inputs.go_audit_dirs }}
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          IFS=',' read -ra DIRS <<< "$GO_AUDIT_DIRS"
+          for raw in "${DIRS[@]}"; do
+            dir="$(echo "$raw" | xargs)"
+            [ -n "$dir" ] || continue
+            echo "=== govulncheck in ${dir} ==="
+            (cd "$dir" && govulncheck ./...)
+          done
+
+      - name: Run cargo audit
+        if: inputs.cargo_audit_dirs != ''
+        env:
+          CARGO_AUDIT_DIRS: ${{ inputs.cargo_audit_dirs }}
+          USE_CN_MIRRORS: ${{ inputs.use_cn_mirrors }}
+        run: |
+          if [ "$USE_CN_MIRRORS" = "true" ]; then
+            mkdir -p "${HOME}/.cargo"
+            cat > "${HOME}/.cargo/config.toml" <<'EOF'
+          [source.crates-io]
+          replace-with = 'rsproxy-sparse'
+
+          [source.rsproxy-sparse]
+          registry = "sparse+https://rsproxy.cn/index/"
+          EOF
+          fi
+          if ! command -v cargo-audit >/dev/null 2>&1; then
+            cargo install --locked cargo-audit
+          fi
+          IFS=',' read -ra DIRS <<< "$CARGO_AUDIT_DIRS"
+          for raw in "${DIRS[@]}"; do
+            dir="$(echo "$raw" | xargs)"
+            [ -n "$dir" ] || continue
+            echo "=== cargo audit --deny warnings in ${dir} ==="
+            (cd "$dir" && cargo audit --deny warnings)
+          done

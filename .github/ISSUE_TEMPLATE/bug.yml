@@ -1,0 +1,131 @@
+name: 缺陷或回归
+description: 报告可复现的软件问题、回归或数据表现异常。
+title: "[缺陷] "
+labels:
+  - 缺陷
+body:
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 优先级
+      description: P0 表示正在发生的生产事故；遇到 P0 请改用「生产事故」表单。
+      options:
+        - P1
+        - P2
+        - P3
+    validations:
+      required: true
+
+  - type: input
+    id: product_area
+    attributes:
+      label: 受影响模块 / 服务
+      description: 填写对应仓库中的模块、服务或子应用名称（例如 api、web、worker、cli）。
+      placeholder: 例如：api / web / core
+    validations:
+      required: true
+
+  - type: dropdown
+    id: observed_environment
+    attributes:
+      label: 发现环境
+      options:
+        - 本地开发
+        - 沙盒
+        - 生产
+    validations:
+      required: true
+
+  - type: dropdown
+    id: target_environment
+    attributes:
+      label: 修复最高目标环境
+      description: 这是计划目标，不代表已经获准发布到该环境。
+      options:
+        - 仅代码
+        - 沙盒
+        - 生产
+    validations:
+      required: true
+
+  - type: dropdown
+    id: change_risk
+    attributes:
+      label: 变更风险
+      description: 按数据、权限、外部写入、迁移、回退和业务影响选择，而不是按开发工作量选择。
+      options:
+        - Low
+        - Medium
+        - High
+        - Critical
+    validations:
+      required: true
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: 影响
+      description: 说明影响的用户、业务流程、数据范围和严重程度。
+      placeholder: 哪些人无法完成什么；是否仍有替代路径。
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 进入……
+        2. 执行……
+        3. 观察到……
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+    validations:
+      required: true
+
+  - type: input
+    id: first_seen
+    attributes:
+      label: 首次发现时间
+      description: 请包含时区，例如 2026-12-23 18:30 Asia/Shanghai。
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 证据
+      description: 附截图、脱敏日志、对象编号、版本或提交。请勿粘贴密钥、令牌、客户隐私或完整生产数据。
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 修复验收标准
+      placeholder: |
+        - [ ] 原复现步骤不再出现问题
+        - [ ] 相邻流程没有回归
+        - [ ] 目标环境完成运行读回
+    validations:
+      required: true
+
+  - type: textarea
+    id: release_risk
+    attributes:
+      label: 数据、权限与回退
+      description: 说明是否涉及改表、数据修复、外部写入、权限或回退；没有也要写「无」。
+    validations:
+      required: true

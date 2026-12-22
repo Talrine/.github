@@ -1,0 +1,132 @@
+name: Reusable Python Quality Gate
+
+# Talrine Python 项目通用质量门禁：uv + ruff + mypy + pytest
+# 仅使用官方 actions/*，通过 pip 安装 uv，支持 working_directory 与可选国内镜像。
+#
+# 使用方式：
+#   jobs:
+#     python-quality:
+#       uses: Talrine/.github/.github/workflows/reusable-python-quality.yml@v1
+
+on:
+  workflow_call:
+    inputs:
+      runs_on:
+        description: 'Runner label (default: ubuntu-latest)'
+        type: string
+        default: 'ubuntu-latest'
+      working_directory:
+        description: 'Directory containing pyproject.toml'
+        type: string
+        default: '.'
+      python_version:
+        description: 'Python version'
+        type: string
+        default: '3.13'
+      run_ruff:
+        description: 'Run ruff linter'
+        type: boolean
+        default: true
+      run_mypy:
+        description: 'Run mypy typecheck'
+        type: boolean
+        default: true
+      run_tests:
+        description: 'Run pytest'
+        type: boolean
+        default: true
+      install_command:
+        description: 'Install command override'
+        type: string
+        default: 'uv sync --frozen'
+      ruff_command:
+        description: 'Ruff command override'
+        type: string
+        default: 'uv run ruff check src/'
+      mypy_command:
+        description: 'Mypy command override'
+        type: string
+        default: 'uv run mypy src/'
+      test_command:
+        description: 'Test command override'
+        type: string
+        default: 'uv run pytest tests/'
+      use_cn_mirrors:
+        description: 'Use mainland China PyPI mirror (Tsinghua) and HTTP/1.1 git'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  python-quality:
+    name: Python Quality Gate
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+    steps:
+      - name: Configure CN mirror (optional)
+        if: inputs.use_cn_mirrors
+        working-directory: .
+        run: |
+          {
+            echo "GIT_CONFIG_COUNT=1"
+            echo "GIT_CONFIG_KEY_0=http.version"
+            echo "GIT_CONFIG_VALUE_0=HTTP/1.1"
+            echo "UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple"
+            echo "PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple"
+          } >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Cache uv downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ runner.arch }}-${{ inputs.python_version }}-${{ inputs.working_directory }}-${{ hashFiles(format('{0}/uv.lock', inputs.working_directory), format('{0}/pyproject.toml', inputs.working_directory)) }}
+          restore-keys: |
+            uv-${{ runner.os }}-${{ runner.arch }}-${{ inputs.python_version }}-${{ inputs.working_directory }}-
+
+      - name: Install uv
+        run: |
+          if ! command -v uv >/dev/null 2>&1; then
+            python -m pip install --upgrade uv
+          fi
+          uv --version
+
+      - name: Install dependencies
+        env:
+          INSTALL_COMMAND: ${{ inputs.install_command }}
+        run: bash -euo pipefail -c "$INSTALL_COMMAND"
+
+      - name: Ruff lint
+        if: inputs.run_ruff
+        env:
+          RUFF_COMMAND: ${{ inputs.ruff_command }}
+        run: bash -euo pipefail -c "$RUFF_COMMAND"
+
+      - name: Mypy typecheck
+        if: inputs.run_mypy
+        env:
+          MYPY_COMMAND: ${{ inputs.mypy_command }}
+        run: bash -euo pipefail -c "$MYPY_COMMAND"
+
+      - name: Test
+        if: inputs.run_tests
+        env:
+          TEST_COMMAND: ${{ inputs.test_command }}
+        run: bash -euo pipefail -c "$TEST_COMMAND"

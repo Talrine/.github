@@ -1,0 +1,7 @@
+{
+  "name": "Talrine Weekly Security Baseline",
+  "description": "每周定时与手动触发的零外部依赖安全基线（actionlint、凭据扫描、SAST 与可选依赖漏洞审计）。",
+  "categories": [
+    "Security"
+  ]
+}

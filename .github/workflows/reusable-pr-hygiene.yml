@@ -1,0 +1,98 @@
+name: Reusable PR Hygiene
+
+# Talrine 组织通用 PR 规范门禁：
+#   - 校验分支命名：<type>/<issue>-<slug>（豁免 dependabot/* 与 revert-*）
+#   - 可选校验 PR 标题格式：<type>(<scope>): <摘要> (#<issue>) 或 <type>: <摘要> (#<issue>)
+#   - 可选校验 PR 正文包含工作项引用（Relates to # / Closes # 等）与单值 Change risk
+#
+# 使用方式：
+#   jobs:
+#     pr-hygiene:
+#       if: github.event_name == 'pull_request'
+#       uses: Talrine/.github/.github/workflows/reusable-pr-hygiene.yml@v1
+
+on:
+  workflow_call:
+    inputs:
+      runs_on:
+        description: 'Runner label (default: ubuntu-latest)'
+        type: string
+        default: 'ubuntu-latest'
+      check_branch_name:
+        description: 'Enforce <type>/<issue>-<slug> branch naming'
+        type: boolean
+        default: true
+      check_pr_title:
+        description: 'Enforce Conventional Commit PR title with (#<issue>) suffix'
+        type: boolean
+        default: false
+      check_issue_link:
+        description: 'Require Relates to #N (or Closes/Fixes/Resolves #N) in PR body'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  pr-hygiene:
+    name: PR Hygiene
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 5
+    steps:
+      - name: Validate PR metadata
+        env:
+          PR_HEAD_REF: ${{ github.head_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          CHECK_BRANCH_NAME: ${{ inputs.check_branch_name }}
+          CHECK_PR_TITLE: ${{ inputs.check_pr_title }}
+          CHECK_ISSUE_LINK: ${{ inputs.check_issue_link }}
+        run: |
+          node - <<'EOF'
+          const headRef = process.env.PR_HEAD_REF || '';
+          const title = (process.env.PR_TITLE || '').trim();
+          const body = process.env.PR_BODY || '';
+          const checkBranch = process.env.CHECK_BRANCH_NAME === 'true';
+          const checkTitle = process.env.CHECK_PR_TITLE === 'true';
+          const checkIssueLink = process.env.CHECK_ISSUE_LINK === 'true';
+
+          const exemptBranch = /^(?:dependabot\/|revert-)\S+$/u;
+          const validBranch = /^(?:feat|fix|refactor|perf|ci|ops|docs|chore|test)\/[1-9]\d*-[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+          const validTitle = /^(?:feat|fix|refactor|perf|ci|ops|docs|chore|test)(?:\([a-z0-9][a-z0-9._/-]*\))?:\s+.+\(#\d+[^)]*\)$/u;
+          const issueRef = /\b(?:Relates\s+to|Closes|Fixes|Resolves)\s+#[1-9]\d*\b/iu;
+
+          const errors = [];
+          const isExempt = exemptBranch.test(headRef);
+
+          if (checkBranch && !isExempt && !validBranch.test(headRef)) {
+            errors.push(
+              `分支名 "${headRef}" 不符合 <type>/<issue>-<slug> 规范` +
+              '（允许小写类型 feat|fix|refactor|perf|ci|ops|docs|chore|test，禁止个人前缀；仅 dependabot/* 与 revert-* 豁免）。'
+            );
+          }
+
+          if (checkTitle && !isExempt && !validTitle.test(title)) {
+            errors.push(
+              `PR 标题 "${title}" 不符合 <type>(<scope>): <摘要> (#<issue>) 或 <type>: <摘要> (#<issue>) 规范。`
+            );
+          }
+
+          if (checkIssueLink && !isExempt && !issueRef.test(body)) {
+            errors.push(
+              'PR 正文缺少工作项引用（默认请填写 Relates to #<issue>；仅「仅代码」且合并即满足全部验收标准时使用 Closes #<issue>）。'
+            );
+          }
+
+          if (errors.length > 0) {
+            for (const err of errors) {
+              console.error(`::error::${err}`);
+            }
+            process.exit(1);
+          }
+
+          console.log(`PR hygiene passed (branch=${headRef}, exempt=${isExempt}).`);
+          EOF

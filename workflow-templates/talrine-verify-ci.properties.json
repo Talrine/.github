@@ -1,0 +1,7 @@
+{
+  "name": "Talrine Verify CI",
+  "description": "Talrine 标准主线门禁骨架（不取消 main push、PR 规范校验、零外部依赖安全基线与统一 verify 汇总门禁）。",
+  "categories": [
+    "Continuous integration"
+  ]
+}

@@ -1,0 +1,161 @@
+name: Reusable Rust Quality Gate
+
+# Talrine Rust 项目通用质量门禁：rustfmt + clippy + cargo test (+ 可选 cargo audit)
+# 仅依赖官方 actions/* 与 runner 内置 rustup，无第三方 Action 供应链风险。
+#
+# 使用方式：
+#   jobs:
+#     rust-quality:
+#       uses: Talrine/.github/.github/workflows/reusable-rust-quality.yml@v1
+#       with:
+#         working_directory: '.'
+
+on:
+  workflow_call:
+    inputs:
+      runs_on:
+        description: 'Runner label (default: ubuntu-latest)'
+        type: string
+        default: 'ubuntu-latest'
+      working_directory:
+        description: 'Directory containing Cargo.toml'
+        type: string
+        default: '.'
+      toolchain:
+        description: 'Rust toolchain override (empty = auto-detect rust-toolchain.toml or stable)'
+        type: string
+        default: ''
+      run_fmt:
+        description: 'Run cargo fmt --all -- --check'
+        type: boolean
+        default: true
+      run_clippy:
+        description: 'Run cargo clippy'
+        type: boolean
+        default: true
+      clippy_args:
+        description: 'Arguments passed to cargo clippy'
+        type: string
+        default: '--workspace --all-targets -- -D warnings'
+      run_tests:
+        description: 'Run cargo test'
+        type: boolean
+        default: true
+      test_args:
+        description: 'Arguments passed to cargo test'
+        type: string
+        default: '--workspace --locked'
+      run_audit:
+        description: 'Run cargo audit --deny warnings (installs cargo-audit if absent)'
+        type: boolean
+        default: false
+      use_cn_mirrors:
+        description: 'Use mainland China Cargo mirror (rsproxy) and HTTP/1.1 git'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  rust-quality:
+    name: Rust Quality Gate
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: '1'
+    steps:
+      - name: Configure git HTTP/1.1 (CN mirror mode)
+        if: inputs.use_cn_mirrors
+        working-directory: .
+        run: |
+          {
+            echo "GIT_CONFIG_COUNT=1"
+            echo "GIT_CONFIG_KEY_0=http.version"
+            echo "GIT_CONFIG_VALUE_0=HTTP/1.1"
+          } >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Configure Cargo CN mirror
+        if: inputs.use_cn_mirrors
+        run: |
+          mkdir -p "${HOME}/.cargo"
+          cat > "${HOME}/.cargo/config.toml" <<'EOF'
+          [source.crates-io]
+          replace-with = 'rsproxy-sparse'
+
+          [source.rsproxy-sparse]
+          registry = "sparse+https://rsproxy.cn/index/"
+
+          [net]
+          git-fetch-with-cli = true
+          EOF
+
+      - name: Setup Rust toolchain
+        env:
+          INPUT_TOOLCHAIN: ${{ inputs.toolchain }}
+        run: |
+          if [ -n "$INPUT_TOOLCHAIN" ]; then
+            rustup toolchain install "$INPUT_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
+            rustup default "$INPUT_TOOLCHAIN"
+          elif [ -f rust-toolchain.toml ] || [ -f rust-toolchain ]; then
+            rustup show active-toolchain || rustup show
+            rustup component add rustfmt clippy || true
+          else
+            rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+            rustup default stable
+          fi
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo registry and build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            ${{ inputs.working_directory }}/target/
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.working_directory }}-${{ hashFiles(format('{0}/Cargo.lock', inputs.working_directory), format('{0}/rust-toolchain.toml', inputs.working_directory)) }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.working_directory }}-
+
+      - name: Check formatting
+        if: inputs.run_fmt
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy
+        if: inputs.run_clippy
+        env:
+          CLIPPY_ARGS: ${{ inputs.clippy_args }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo clippy $CLIPPY_ARGS
+
+      - name: Run tests
+        if: inputs.run_tests
+        env:
+          TEST_ARGS: ${{ inputs.test_args }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo test $TEST_ARGS
+
+      - name: Run cargo audit
+        if: inputs.run_audit
+        run: |
+          if ! command -v cargo-audit >/dev/null 2>&1; then
+            cargo install --locked cargo-audit
+          fi
+          cargo audit --deny warnings

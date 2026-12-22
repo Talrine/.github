@@ -1,0 +1,41 @@
+# Talrine Auto-Generated Release Notes Template
+# 复制为各仓库的 .github/release.yml，用于 GitHub Release 自动分类变更日志。
+
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+      - duplicate
+      - invalid
+    authors:
+      - dependabot
+      - dependabot[bot]
+  categories:
+    - title: Breaking Changes
+      labels:
+        - breaking
+        - breaking-change
+    - title: Security
+      labels:
+        - security
+        - 安全
+    - title: Features
+      labels:
+        - enhancement
+        - feature
+        - 需求
+    - title: Bug Fixes
+      labels:
+        - bug
+        - fix
+        - 缺陷
+        - 事故
+    - title: Maintenance & CI
+      labels:
+        - chore
+        - ci
+        - dependencies
+        - documentation
+    - title: Other Changes
+      labels:
+        - "*"

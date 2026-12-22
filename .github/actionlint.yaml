@@ -1,0 +1,5 @@
+# actionlint configuration for Talrine/.github
+# Repos using custom self-hosted runner labels should maintain their own
+# .github/actionlint.yaml and pass its path to reusable-security-baseline.yml.
+self-hosted-runner:
+  labels: []
