@@ -398,7 +398,11 @@ jobs:
         run: |
           CURRENT_VER="$(pnpm --version 2>/dev/null || true)"
           if [ "$CURRENT_VER" != "$PNPM_VER" ]; then
-            npm install -g "pnpm@${PNPM_VER}"
+            PNPM_PREFIX="${RUNNER_TEMP:-/tmp}/talrine-pnpm-${PNPM_VER}"
+            mkdir -p "$PNPM_PREFIX"
+            npm install --no-audit --no-fund --prefix "$PNPM_PREFIX" "pnpm@${PNPM_VER}"
+            export PATH="${PNPM_PREFIX}/node_modules/.bin:${PATH}"
+            echo "${PNPM_PREFIX}/node_modules/.bin" >> "$GITHUB_PATH"
           fi
           IFS=',' read -ra DIRS <<< "$PNPM_AUDIT_DIRS"
           for raw in "${DIRS[@]}"; do
