@@ -40,8 +40,9 @@ Talrine 组织级公开默认配置、社区健康文件、可复用安全/质�
         ├── reusable-pr-hygiene.yml              # 通用 PR 分支名 / 标题 / 工作项引用校验
         ├── reusable-rust-quality.yml            # Rust 质量门禁（fmt / clippy / test / 可选 audit）
         ├── reusable-node-quality.yml            # Node/TS 质量门禁（pnpm & npm 缓存 / 子目录 / 自动读版本）
-        ├── reusable-python-quality.yml          # Python 质量门禁（uv 缓存 / ruff / mypy / pytest）
-        └── reusable-security-baseline.yml       # 零 GHAS 确定性安全基线（actionlint / 凭据 / SAST / 依赖审计）
+        ├── reusable-python-quality.yml          # Python 质量门禁（uv 缓存 / ruff / mypy / pytest，历史兼容）
+        ├── reusable-security-baseline.yml       # 零 GHAS 确定性安全基线（actionlint / 凭据 / SAST / 依赖审计）
+        └── reusable-stack-guard.yml             # 组织唯一技术栈硬门禁（strict 新仓 / legacy 存量防新增）
 ```
 
 ---
@@ -74,6 +75,7 @@ Talrine 组织级公开默认配置、社区健康文件、可复用安全/质�
 | `reusable-node-quality.yml` | `pnpm` / `npm` 前端与全栈项目 | 支持子目录 `working_directory`、自动读取 `.node-version` 与 `packageManager`、`pnpm`/`npm` 缓存、按需开关 `typecheck/lint/build/test` |
 | `reusable-python-quality.yml` | Python (`uv`) 项目 | `actions/setup-python` + `uv` 缓存 + `ruff` / `mypy` / `pytest`，支持 `working_directory` |
 | `reusable-security-baseline.yml` | 所有仓库 PR / 周巡检 | SHA-256 校验 `actionlint 1.7.12`、已跟踪高置信度凭据/私钥扫描、轻量确定性 SAST（`WF/JS/GO/DK`）、可选 `npm`/`pnpm`/`go`/`cargo` 依赖审计 |
+| `reusable-stack-guard.yml` | 所有仓库 PR / 主线 | 组织唯一技术栈硬门禁：`strict` 模式强制 Rust + React/Vite/Tailwind/pnpm/Biome + 版本矩阵 + Rust `deny` 红线；`legacy` 模式放行存量但禁止新增非批准栈或混用 lockfile |
 
 ### 调用示例（Rust + Next.js 混合仓库）
 

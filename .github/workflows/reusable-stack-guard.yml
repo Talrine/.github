@@ -1,0 +1,300 @@
+name: Reusable Tech Stack Guard
+
+# Talrine 组织唯一技术栈硬门禁：
+#   - strict（新建仓默认）：仅允许 Rust + TypeScript，强制 Axum/SQLx + React 19/Vite/Tailwind/shadcn/TanStack + Tauri 2 + pnpm + Biome，并校验版本矩阵与 Rust deny 红线
+#   - legacy（存量仓过渡）：放行既有存量（Vue/NestJS/Go/npm），但仍拦截新增未批准语言（Python/Java/.NET/Ruby/Flutter 等）、未批准前端框架及同目录混用多种 Node lockfile
+#
+# 使用方式：
+#   jobs:
+#     stack-guard:
+#       uses: Talrine/.github/.github/workflows/reusable-stack-guard.yml@v1
+#       with:
+#         mode: strict
+
+on:
+  workflow_call:
+    inputs:
+      runs_on:
+        description: 'Runner label (default: ubuntu-latest)'
+        type: string
+        default: 'ubuntu-latest'
+      mode:
+        description: 'Enforcement mode: strict (new repos) or legacy (existing repos)'
+        type: string
+        default: 'strict'
+      expected_rust:
+        description: 'Expected rust-toolchain.toml channel in strict mode (empty to skip exact version check)'
+        type: string
+        default: '1.100.1'
+      expected_node:
+        description: 'Expected .node-version in strict mode (empty to skip exact version check)'
+        type: string
+        default: '26.8.1'
+      expected_pnpm:
+        description: 'Expected root packageManager pnpm version in strict mode (empty to skip exact version check)'
+        type: string
+        default: '12.29.0'
+      allow_paths:
+        description: 'Comma-separated relative path prefixes exempt from stack checks (e.g. plugins/)'
+        type: string
+        default: ''
+      allow_rules:
+        description: 'Comma-separated rule IDs to exempt (requires ADR approval)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  stack-guard:
+    name: Tech Stack Guard
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+
+      - name: Enforce Talrine tech stack policy
+        env:
+          STACK_MODE: ${{ inputs.mode }}
+          EXPECTED_RUST: ${{ inputs.expected_rust }}
+          EXPECTED_NODE: ${{ inputs.expected_node }}
+          EXPECTED_PNPM: ${{ inputs.expected_pnpm }}
+          ALLOW_PATHS: ${{ inputs.allow_paths }}
+          ALLOW_RULES: ${{ inputs.allow_rules }}
+        run: |
+          node - <<'EOF'
+          const { existsSync, readdirSync, readFileSync } = require('node:fs');
+          const { join, relative } = require('node:path');
+
+          const mode = (process.env.STACK_MODE || 'strict').trim();
+          const expectedRust = (process.env.EXPECTED_RUST || '').trim();
+          const expectedNode = (process.env.EXPECTED_NODE || '').trim();
+          const expectedPnpm = (process.env.EXPECTED_PNPM || '').trim();
+          const allowPaths = (process.env.ALLOW_PATHS || '')
+            .split(',')
+            .map((s) => s.trim().replace(/^\.\/+/u, '').replace(/\/+$/u, ''))
+            .filter(Boolean);
+          const allowRules = new Set(
+            (process.env.ALLOW_RULES || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          );
+
+          if (mode !== 'strict' && mode !== 'legacy') {
+            console.error(`::error::Invalid stack-guard mode "${mode}"; expected strict or legacy.`);
+            process.exit(1);
+          }
+
+          const SKIP_DIRS = new Set([
+            '.git', '.hg', '.svn', 'node_modules', 'target', 'dist', 'build',
+            '.next', '.nuxt', '.output', '.turbo', '.worktrees', 'vendor', 'tmp', 'outputs',
+          ]);
+
+          const DISALLOWED_LANGUAGE_MANIFESTS = new Map([
+            ['go.mod', { id: 'STACK001', label: 'Go module (go.mod)' }],
+            ['go.sum', { id: 'STACK001', label: 'Go checksum file (go.sum)' }],
+            ['pyproject.toml', { id: 'STACK002', label: 'Python project (pyproject.toml)' }],
+            ['requirements.txt', { id: 'STACK002', label: 'Python requirements (requirements.txt)' }],
+            ['Pipfile', { id: 'STACK002', label: 'Python Pipfile' }],
+            ['poetry.lock', { id: 'STACK002', label: 'Python poetry.lock' }],
+            ['uv.lock', { id: 'STACK002', label: 'Python uv.lock' }],
+            ['pom.xml', { id: 'STACK003', label: 'Java Maven (pom.xml)' }],
+            ['build.gradle', { id: 'STACK003', label: 'Gradle (build.gradle)' }],
+            ['build.gradle.kts', { id: 'STACK003', label: 'Gradle Kotlin (build.gradle.kts)' }],
+            ['Gemfile', { id: 'STACK004', label: 'Ruby Gemfile' }],
+            ['composer.json', { id: 'STACK005', label: 'PHP composer.json' }],
+            ['pubspec.yaml', { id: 'STACK006', label: 'Dart/Flutter pubspec.yaml' }],
+          ]);
+
+          const LEGACY_ALWAYS_FORBIDDEN_MANIFESTS = new Set([
+            'pyproject.toml', 'requirements.txt', 'Pipfile', 'poetry.lock', 'uv.lock',
+            'pom.xml', 'build.gradle', 'build.gradle.kts', 'Gemfile', 'pubspec.yaml',
+          ]);
+
+          const DISALLOWED_LOCKFILES = new Map([
+            ['package-lock.json', 'npm lockfile (use pnpm-lock.yaml only)'],
+            ['yarn.lock', 'Yarn lockfile (use pnpm-lock.yaml only)'],
+            ['bun.lock', 'Bun lockfile (use pnpm-lock.yaml only)'],
+            ['bun.lockb', 'Bun binary lockfile (use pnpm-lock.yaml only)'],
+          ]);
+
+          const DISALLOWED_NODE_DEPS = new Map([
+            ['vue', 'Vue is disallowed in new repos; use React 19 + Vite'],
+            ['nuxt', 'Nuxt is disallowed; use React 19 + Vite'],
+            ['next', 'Next.js is disallowed; use React 19 + Vite static build'],
+            ['astro', 'Astro is disallowed; use React 19 + Vite'],
+            ['svelte', 'Svelte is disallowed; use React 19 + Vite'],
+            ['@angular/core', 'Angular is disallowed; use React 19 + Vite'],
+            ['electron', 'Electron is disallowed; use Tauri 2'],
+            ['@capacitor/core', 'Capacitor is disallowed in new repos; use Tauri 2 Mobile'],
+            ['react-native', 'React Native is disallowed; use Tauri 2 Mobile'],
+            ['expo', 'Expo is disallowed; use Tauri 2 Mobile'],
+            ['@nestjs/core', 'NestJS is disallowed in new repos; use Rust + Axum'],
+            ['fastify', 'Fastify is disallowed in new repos; use Rust + Axum'],
+            ['express', 'Express is disallowed in new repos; use Rust + Axum'],
+            ['hono', 'Hono is disallowed in new repos; use Rust + Axum'],
+            ['prisma', 'Prisma is disallowed in new repos; use Rust SQLx + explicit SQL migrations'],
+            ['@prisma/client', 'Prisma Client is disallowed in new repos; use Rust SQLx'],
+            ['eslint', 'ESLint is disallowed in new repos; use Biome'],
+            ['prettier', 'Prettier is disallowed in new repos; use Biome'],
+            ['jest', 'Jest is disallowed in new repos; use Vitest'],
+            ['antd', 'Ant Design is disallowed; use Tailwind CSS + shadcn/ui'],
+            ['@mui/material', 'MUI is disallowed; use Tailwind CSS + shadcn/ui'],
+            ['redux', 'Redux is disallowed; use TanStack Query + React state'],
+            ['@reduxjs/toolkit', 'Redux Toolkit is disallowed; use TanStack Query + React state'],
+            ['pinia', 'Pinia is disallowed; use React + TanStack Query'],
+            ['mobx', 'MobX is disallowed; use React + TanStack Query'],
+            ['swr', 'SWR is disallowed; use TanStack Query'],
+            ['react-router', 'React Router is disallowed; use TanStack Router'],
+            ['react-router-dom', 'React Router is disallowed; use TanStack Router'],
+          ]);
+
+          const LEGACY_ALWAYS_FORBIDDEN_DEPS = new Set([
+            'nuxt', 'astro', 'svelte', '@angular/core', 'electron',
+            'react-native', 'expo', 'antd', '@mui/material', 'mobx',
+          ]);
+
+          const DISALLOWED_LINTER_CONFIG_RE = /^(?:\.eslintrc(?:\.[a-z0-9]+)?|eslint\.config\.[a-z0-9]+|\.prettierrc(?:\.[a-z0-9]+)?|prettier\.config\.[a-z0-9]+)$/u;
+
+          const rootDir = process.cwd();
+          const findings = [];
+          const add = (ruleId, relPath, message) => {
+            if (allowRules.has(ruleId)) return;
+            findings.push({ ruleId, path: relPath, message });
+          };
+          const isAllowedPath = (rel) =>
+            /(?:^|\/)src-tauri\/gen(?:\/|$)/u.test(rel) ||
+            allowPaths.some((p) => rel === p || rel.startsWith(`${p}/`));
+
+          const files = [];
+          const stack = [rootDir];
+          while (stack.length > 0) {
+            const current = stack.pop();
+            for (const entry of readdirSync(current, { withFileTypes: true })) {
+              const full = join(current, entry.name);
+              const rel = relative(rootDir, full).replaceAll('\\', '/');
+              if (entry.isDirectory()) {
+                if (SKIP_DIRS.has(entry.name) || isAllowedPath(rel)) continue;
+                stack.push(full);
+              } else if (entry.isFile()) {
+                if (isAllowedPath(rel)) continue;
+                files.push({ full, rel, name: entry.name });
+              }
+            }
+          }
+          files.sort((a, b) => a.rel.localeCompare(b.rel));
+
+          const lockfilesByDir = new Map();
+          for (const { full, rel, name } of files) {
+            const parentDir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '.';
+
+            if (DISALLOWED_LANGUAGE_MANIFESTS.has(name)) {
+              const info = DISALLOWED_LANGUAGE_MANIFESTS.get(name);
+              if (mode === 'strict' || LEGACY_ALWAYS_FORBIDDEN_MANIFESTS.has(name)) {
+                add(info.id, rel, `Disallowed language/runtime manifest: ${info.label}. Allowed languages are Rust and TypeScript only.`);
+              }
+            }
+            if (/\.(?:csproj|sln)$/iu.test(name)) {
+              add('STACK007', rel, `Disallowed .NET project file (${name}). Allowed languages are Rust and TypeScript only.`);
+            }
+
+            if (name === 'pnpm-lock.yaml' || DISALLOWED_LOCKFILES.has(name)) {
+              const set = lockfilesByDir.get(parentDir) || new Set();
+              set.add(name);
+              lockfilesByDir.set(parentDir, set);
+              if (mode === 'strict' && DISALLOWED_LOCKFILES.has(name)) {
+                add('STACK010', rel, `Disallowed package manager lockfile: ${DISALLOWED_LOCKFILES.get(name)}.`);
+              }
+            }
+
+            if (mode === 'strict' && DISALLOWED_LINTER_CONFIG_RE.test(name)) {
+              add('STACK011', rel, `Disallowed formatter/linter config (${name}). Use biome.json only.`);
+            }
+
+            if (name === 'package.json') {
+              let pkg;
+              try {
+                pkg = JSON.parse(readFileSync(full, 'utf8'));
+              } catch (err) {
+                add('STACK012', rel, `Invalid JSON in package.json: ${err instanceof Error ? err.message : String(err)}`);
+                continue;
+              }
+              for (const section of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+                const deps = pkg && typeof pkg[section] === 'object' && pkg[section] !== null ? pkg[section] : {};
+                for (const depName of Object.keys(deps)) {
+                  if (DISALLOWED_NODE_DEPS.has(depName)) {
+                    if (mode === 'strict' || LEGACY_ALWAYS_FORBIDDEN_DEPS.has(depName)) {
+                      add('STACK013', rel, `Disallowed dependency "${depName}" in ${section}: ${DISALLOWED_NODE_DEPS.get(depName)}.`);
+                    }
+                  }
+                }
+              }
+              if (mode === 'strict' && rel === 'package.json' && expectedPnpm) {
+                const pm = typeof pkg.packageManager === 'string' ? pkg.packageManager.trim() : '';
+                const expectedField = `pnpm@${expectedPnpm}`;
+                if (pm !== expectedField) {
+                  add('STACK014', rel, `Root package.json must pin "packageManager": "${expectedField}" (found "${pm || 'missing'}").`);
+                }
+              }
+            }
+
+            if (mode === 'strict' && name === '.node-version' && expectedNode) {
+              const actual = readFileSync(full, 'utf8').trim().replace(/^v/u, '');
+              if (actual !== expectedNode) {
+                add('STACK020', rel, `.node-version must pin "${expectedNode}" (found "${actual || 'empty'}").`);
+              }
+            }
+
+            if (mode === 'strict' && name === 'rust-toolchain.toml' && expectedRust) {
+              const text = readFileSync(full, 'utf8');
+              const match = /^\s*channel\s*=\s*["']([^"']+)["']/m.exec(text);
+              const actual = match ? match[1].trim() : '';
+              if (actual !== expectedRust) {
+                add('STACK021', rel, `rust-toolchain.toml must pin channel = "${expectedRust}" (found "${actual || 'missing'}").`);
+              }
+            }
+          }
+
+          for (const [parentDir, lockSet] of lockfilesByDir.entries()) {
+            if (lockSet.size > 1) {
+              add('STACK015', parentDir, `Mixed Node lockfiles in the same directory (${Array.from(lockSet).sort().join(', ')}).`);
+            }
+          }
+
+          const rootCargoPath = join(rootDir, 'Cargo.toml');
+          if (mode === 'strict' && existsSync(rootCargoPath)) {
+            const cargoText = readFileSync(rootCargoPath, 'utf8');
+            if (!existsSync(join(rootDir, 'rust-toolchain.toml'))) {
+              add('STACK022', 'Cargo.toml', `Rust repository is missing root rust-toolchain.toml (expected channel = "${expectedRust}").`);
+            }
+            for (const lintName of ['unsafe_code', 'unwrap_used', 'expect_used', 'panic']) {
+              const denyRe = new RegExp(`^\\s*${lintName}\\s*=\\s*(?:["']deny["']|\\{[^\\n]*level\\s*=\\s*["']deny["'])`, 'mu');
+              if (!denyRe.test(cargoText)) {
+                add('STACK023', 'Cargo.toml', `Root Cargo.toml must deny "${lintName}" under [workspace.lints.*] or [lints.*].`);
+              }
+            }
+          }
+
+          if (findings.length > 0) {
+            for (const f of findings) {
+              console.error(`::error file=${f.path}::[${f.ruleId}] ${f.path}: ${f.message}`);
+            }
+            console.error(`Tech stack guard failed with ${findings.length} violation(s) (mode=${mode}).`);
+            process.exit(1);
+          }
+
+          console.log(`Tech stack guard passed (mode=${mode}, scannedFiles=${files.length}).`);
+          EOF

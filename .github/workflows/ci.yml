@@ -59,3 +59,6 @@ jobs:
 
       - name: Validate issue templates and starter workflow metadata
         run: node scripts/validate-templates.mjs
+
+      - name: Run tech stack guard unit tests
+        run: node --test scripts/check-tech-stack.test.mjs
