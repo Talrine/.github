@@ -40,7 +40,12 @@ jobs:
       run_secret_scan: true
       run_sast: true
 
-  # 按仓库技术栈按需启用以下质量门禁，并加入 verify.needs：
+  stack-guard:
+    uses: Talrine/.github/.github/workflows/reusable-stack-guard.yml@v1
+    with:
+      mode: strict
+
+  # 按仓库技术栈启用以下质量门禁，并加入 verify.needs：
   #
   # rust-quality:
   #   uses: Talrine/.github/.github/workflows/reusable-rust-quality.yml@v1
@@ -52,9 +57,6 @@ jobs:
   #   with:
   #     working_directory: '.'
   #     package_manager: 'pnpm'
-  #
-  # python-quality:
-  #   uses: Talrine/.github/.github/workflows/reusable-python-quality.yml@v1
 
   verify:
     name: verify
@@ -62,6 +64,7 @@ jobs:
     needs:
       - pr-hygiene
       - security-baseline
+      - stack-guard
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
