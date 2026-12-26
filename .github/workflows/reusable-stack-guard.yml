@@ -7,7 +7,7 @@ name: Reusable Tech Stack Guard
 # 使用方式：
 #   jobs:
 #     stack-guard:
-#       uses: Talrine/.github/.github/workflows/reusable-stack-guard.yml@v1
+#       uses: talrine-platform/.github/.github/workflows/reusable-stack-guard.yml@v1
 #       with:
 #         mode: strict
 

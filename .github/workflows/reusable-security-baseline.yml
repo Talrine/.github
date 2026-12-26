@@ -9,7 +9,7 @@ name: Reusable Security Baseline
 # 使用方式：
 #   jobs:
 #     security:
-#       uses: Talrine/.github/.github/workflows/reusable-security-baseline.yml@v1
+#       uses: talrine-platform/.github/.github/workflows/reusable-security-baseline.yml@v1
 
 on:
   workflow_call:

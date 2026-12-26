@@ -9,7 +9,7 @@ name: Reusable PR Hygiene
 #   jobs:
 #     pr-hygiene:
 #       if: github.event_name == 'pull_request'
-#       uses: Talrine/.github/.github/workflows/reusable-pr-hygiene.yml@v1
+#       uses: talrine-platform/.github/.github/workflows/reusable-pr-hygiene.yml@v1
 
 on:
   workflow_call:

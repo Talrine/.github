@@ -6,7 +6,7 @@ name: Reusable Node Quality Gate
 # 使用方式：
 #   jobs:
 #     node-quality:
-#       uses: Talrine/.github/.github/workflows/reusable-node-quality.yml@v1
+#       uses: talrine-platform/.github/.github/workflows/reusable-node-quality.yml@v1
 #       with:
 #         working_directory: 'apps/web'
 #         package_manager: 'pnpm'
