@@ -1,10 +1,10 @@
-# Talrine/.github
+# talrine-platform/.github
 
 Talrine 组织级公开默认配置、社区健康文件、可复用安全/质量工作流与 Starter 模板仓库。
 
 > **三层治理边界**
-> - **`Talrine/.github`（本仓，Public）**：GitHub 平台原生自动继承的默认配置（Issue/PR 模板、`SECURITY.md`、`CONTRIBUTING.md`、对外 `profile/README.md`、版本化可复用 Workflows `@v1` 与 Starter Templates）。
-> - **`Talrine/.github-private`（Private）**：仅组织成员可见的内部导航主页、内部治理文档、组织私有 AI 规则与内部耦合工作流。
+> - **`talrine-platform/.github`（本仓，Public）**：GitHub 平台原生自动继承的默认配置（Issue/PR 模板、`SECURITY.md`、`CONTRIBUTING.md`、对外 `profile/README.md`、版本化可复用 Workflows `@v1` 与 Starter Templates）。
+> - **`talrine-platform/.github-private`（Private）**：仅组织成员可见的内部导航主页、内部治理文档、组织私有 AI 规则与内部耦合工作流。
 > - **各业务仓本地 `.github/` 与 `AGENTS.md`**：极薄的 `ci.yml`（调用 `@v1` + 汇总 `verify`）、`dependabot.yml`、`release.yml`、自托管 Runner 配置（`.github/actionlint.yaml`）及按需覆写的模板。
 
 ---
@@ -55,7 +55,7 @@ Talrine 组织级公开默认配置、社区健康文件、可复用安全/质�
 - `.github/pull_request_template.md`
 - `.github/ISSUE_TEMPLATE/*`
 - `workflow-templates/*`（在任意仓库的 **Actions → New workflow → By Talrine** 中直接选用）
-- `profile/README.md`（展示在组织公开主页；成员内部主页由私有仓库 `Talrine/.github-private` 提供）
+- `profile/README.md`（展示在组织公开主页；成员内部主页由私有仓库 `talrine-platform/.github-private` 提供）
 
 ---
 
@@ -106,18 +106,18 @@ permissions:
 jobs:
   pr-hygiene:
     if: github.event_name == 'pull_request'
-    uses: Talrine/.github/.github/workflows/reusable-pr-hygiene.yml@v1
+    uses: talrine-platform/.github/.github/workflows/reusable-pr-hygiene.yml@v1
 
   security:
-    uses: Talrine/.github/.github/workflows/reusable-security-baseline.yml@v1
+    uses: talrine-platform/.github/.github/workflows/reusable-security-baseline.yml@v1
     with:
       cargo_audit_dirs: '.'
 
   rust:
-    uses: Talrine/.github/.github/workflows/reusable-rust-quality.yml@v1
+    uses: talrine-platform/.github/.github/workflows/reusable-rust-quality.yml@v1
 
   web:
-    uses: Talrine/.github/.github/workflows/reusable-node-quality.yml@v1
+    uses: talrine-platform/.github/.github/workflows/reusable-node-quality.yml@v1
     with:
       working_directory: 'apps/web'
       package_manager: 'pnpm'

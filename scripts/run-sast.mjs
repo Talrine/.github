@@ -20,7 +20,7 @@ function hasUntrustedExpression(line) {
 }
 
 const PINNED_ACTION_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_./-]+)?@[0-9a-f]{40}(?:\s+#.*)?$/u;
-const ORG_REUSABLE_TEMPLATE_RE = /^Talrine\/\.github(?:-private)?\/\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml@(?:v[1-9]\d*(?:\.\d+\.\d+)?|[0-9a-f]{40})$/u;
+const ORG_REUSABLE_TEMPLATE_RE = /^talrine-platform\/\.github(?:-private)?\/\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml@(?:v[1-9]\d*(?:\.\d+\.\d+)?|[0-9a-f]{40})$/u;
 
 function hasSuppression(lines, lineIndex, ruleId) {
   const marker = new RegExp(`talrine-sast-ignore:\\s*${ruleId}\\b`, 'u');

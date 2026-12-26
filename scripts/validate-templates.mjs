@@ -55,7 +55,7 @@ function checkWorkflowTemplates() {
     const ymlText = readFileSync(join(dir, yml), 'utf8');
     assert.doesNotMatch(
       ymlText,
-      /Talrine\/\.github\/\.github\/workflows\/[^\s]+@main\b/,
+      /(?:talrine-platform|Talrine)\/\.github\/\.github\/workflows\/[^\s]+@main\b/,
       `${yml}: starter templates must pin reusable workflows to @v1 or commit SHA, not @main`,
     );
   }

@@ -27,33 +27,33 @@ permissions:
 jobs:
   pr-hygiene:
     if: github.event_name == 'pull_request'
-    uses: Talrine/.github/.github/workflows/reusable-pr-hygiene.yml@v1
+    uses: talrine-platform/.github/.github/workflows/reusable-pr-hygiene.yml@v1
     with:
       check_branch_name: true
       check_pr_title: false
       check_issue_link: false
 
   security-baseline:
-    uses: Talrine/.github/.github/workflows/reusable-security-baseline.yml@v1
+    uses: talrine-platform/.github/.github/workflows/reusable-security-baseline.yml@v1
     with:
       run_actionlint: true
       run_secret_scan: true
       run_sast: true
 
   stack-guard:
-    uses: Talrine/.github/.github/workflows/reusable-stack-guard.yml@v1
+    uses: talrine-platform/.github/.github/workflows/reusable-stack-guard.yml@v1
     with:
       mode: strict
 
   # 按仓库技术栈启用以下质量门禁，并加入 verify.needs：
   #
   # rust-quality:
-  #   uses: Talrine/.github/.github/workflows/reusable-rust-quality.yml@v1
+  #   uses: talrine-platform/.github/.github/workflows/reusable-rust-quality.yml@v1
   #   with:
   #     working_directory: '.'
   #
   # node-quality:
-  #   uses: Talrine/.github/.github/workflows/reusable-node-quality.yml@v1
+  #   uses: talrine-platform/.github/.github/workflows/reusable-node-quality.yml@v1
   #   with:
   #     working_directory: '.'
   #     package_manager: 'pnpm'

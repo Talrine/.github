@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   security-baseline:
-    uses: Talrine/.github/.github/workflows/reusable-security-baseline.yml@v1
+    uses: talrine-platform/.github/.github/workflows/reusable-security-baseline.yml@v1
     with:
       run_actionlint: true
       run_secret_scan: true

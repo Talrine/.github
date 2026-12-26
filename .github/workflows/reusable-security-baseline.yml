@@ -9,7 +9,7 @@ name: Reusable Security Baseline
 # 使用方式：
 #   jobs:
 #     security:
-#       uses: Talrine/.github/.github/workflows/reusable-security-baseline.yml@v1
+#       uses: talrine-platform/.github/.github/workflows/reusable-security-baseline.yml@v1
 
 on:
   workflow_call:
@@ -251,7 +251,7 @@ jobs:
           const maxBytes = 2 * 1024 * 1024;
           const untrustedCtx = /\b(?:inputs(?:\.|\[)|github\.(?:head_ref\b|event\.(?:inputs(?:\.|\[)|release\.(?:name|body|tag_name|target_commitish)|workflow_run\.(?:head_branch|display_title|head_commit\.message)|issue\.(?:title|body)|pull_request\.(?:title|body|head\.ref|head\.label)|comment\.body|review\.body|head_commit\.message)\b))/iu;
           const pinnedActionRe = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_./-]+)?@[0-9a-f]{40}(?:\s+#.*)?$/u;
-          const orgReusableRe = /^Talrine\/\.github(?:-private)?\/\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml@(?:v[1-9]\d*(?:\.\d+\.\d+)?|[0-9a-f]{40})$/u;
+          const orgReusableRe = /^talrine-platform\/\.github(?:-private)?\/\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml@(?:v[1-9]\d*(?:\.\d+\.\d+)?|[0-9a-f]{40})$/u;
 
           const hasUntrusted = (line) => {
             for (const [, expr] of line.matchAll(/\$\{\{(.*?)\}\}/gu)) {

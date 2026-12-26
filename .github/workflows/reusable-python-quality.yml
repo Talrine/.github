@@ -6,7 +6,7 @@ name: Reusable Python Quality Gate
 # 使用方式：
 #   jobs:
 #     python-quality:
-#       uses: Talrine/.github/.github/workflows/reusable-python-quality.yml@v1
+#       uses: talrine-platform/.github/.github/workflows/reusable-python-quality.yml@v1
 
 on:
   workflow_call:

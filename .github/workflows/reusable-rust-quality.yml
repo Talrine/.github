@@ -6,7 +6,7 @@ name: Reusable Rust Quality Gate
 # 使用方式：
 #   jobs:
 #     rust-quality:
-#       uses: Talrine/.github/.github/workflows/reusable-rust-quality.yml@v1
+#       uses: talrine-platform/.github/.github/workflows/reusable-rust-quality.yml@v1
 #       with:
 #         working_directory: '.'
 

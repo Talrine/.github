@@ -13,5 +13,5 @@
 
 ## 开源与公共配置
 
-- [Talrine/.github](https://github.com/Talrine/.github)：组织级默认社区健康文件、Issue/PR 表单模板、可复用 CI/安全工作流与 Starter 模板。
+- [talrine-platform/.github](https://github.com/talrine-platform/.github)：组织级默认社区健康文件、Issue/PR 表单模板、可复用 CI/安全工作流与 Starter 模板。
 - [Talrine/talrine.github.io](https://github.com/Talrine/talrine.github.io)：Talrine 官方网站。
